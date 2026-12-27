@@ -1,0 +1,24 @@
+name: Get Unity Personal ULF
+on:
+  workflow_dispatch:
+
+jobs:
+  get-ulf:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Activate Personal License via Unity CLI
+        uses: RageAgainstThePixel/activate-unity-license@v3
+        with:
+          license: 'personal'
+          username: ${{ secrets.UNITY_EMAIL }}
+          password: ${{ secrets.UNITY_PASSWORD }}
+
+      - name: Copy ULF file
+        run: |
+          cp /root/.local/share/unity3d/Unity/Unity_lic.ulf ./Unity_lic.ulf || cp ~/.local/share/unity3d/Unity/Unity_lic.ulf ./Unity_lic.ulf
+
+      - name: Upload ULF artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Unity_lic
+          path: Unity_lic.ulf
