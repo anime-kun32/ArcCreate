@@ -636,6 +636,7 @@ Compose:
           controller: Mando
           mouse: Ratón
           idle: Inactivo
+          keyboard: Keyboard
         FullScreen: Pantalla Completa
         ToggleFullScreenHint: Pulsa F11 para activar el modo de pantalla completa.
         Chart: Mapa

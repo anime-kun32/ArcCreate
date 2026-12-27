@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using ArcCreate.Storage.Data;
+using ArcCreate.Utility;
 using ArcCreate.Utility.Animation;
 using Cysharp.Threading.Tasks;
 #if UNITY_IOS || UNITY_ANDROID
@@ -54,7 +55,7 @@ namespace ArcCreate.Storage
         private bool replacePressed;
         private bool keepPressed;
 
-        private bool ShouldStorePackages => Application.isEditor || Application.platform == RuntimePlatform.IPhonePlayer || Application.platform == RuntimePlatform.Android;
+        private bool ShouldStorePackages => true;
 
         private void LoadDatabase()
         {
@@ -192,6 +193,12 @@ namespace ArcCreate.Storage
             string[] args = new string[] { ".arcpkg", "public.data", "public.archive" };
 #elif UNITY_ANDROID
             string[] args = new string[] { ".arcpkg", "image/*", "application/*" };
+#else
+            string picked = Shell.OpenFileDialog("ArcCreate package", new[] { "arcpkg" }, "Import package");
+            if (picked != null)
+            {
+                ImportArchive(picked).Forget();
+            }
 #endif
 
 #if UNITY_IOS || UNITY_ANDROID

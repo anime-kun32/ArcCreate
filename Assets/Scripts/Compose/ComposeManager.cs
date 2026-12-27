@@ -13,6 +13,10 @@ namespace ArcCreate.Compose
         public override void OnUnloadScene()
         {
             Application.logMessageReceived -= OnLog;
+
+            TransitionScene.Instance.ResetTargetCamera();
+            TransitionScene.Instance.TriangleTileGameObject.SetActive(true);
+            TransitionScene.Instance.UpdateCameraStatus();
         }
 
         protected override void OnSceneLoad()

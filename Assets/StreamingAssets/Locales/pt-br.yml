@@ -636,6 +636,7 @@ Compose:
           controller: Controle
           mouse: Mouse
           idle: Ocioso
+          keyboard: Keyboard
         FullScreen: Tela Cheia
         ToggleFullScreenHint: Aperte F11 para entrar na tela cheia.
         Chart: Chart

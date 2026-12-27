@@ -639,6 +639,7 @@ Compose:
           controller: Controller
           mouse: Mouse
           idle: Idle
+          keyboard: Keyboard
         FullScreen: 全螢幕
         ToggleFullScreenHint: 按F11以切換全螢幕模式
         Chart: 譜面

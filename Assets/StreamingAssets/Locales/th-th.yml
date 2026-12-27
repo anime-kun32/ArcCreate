@@ -638,6 +638,7 @@ Compose:
           controller: จอยเกม
           mouse: เมาส์
           idle: ว่าง
+          keyboard: Keyboard
         FullScreen: แสดงเต็มจอ
         ToggleFullScreenHint: กดปุ่ม F11 เพื่อเปิดโหมดเต็มหน้าจอ
         Chart: โน้ตเพลง

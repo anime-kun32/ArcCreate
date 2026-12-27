@@ -636,6 +636,7 @@ Compose:
           controller: Kontroler
           mouse: Myszka
           idle: Idle
+          keyboard: Keyboard
         FullScreen: Pełny Ekran
         ToggleFullScreenHint: Naciśnij klawisz F11, aby przełączyć pełny ekran.
         Chart: Chart

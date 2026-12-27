@@ -312,6 +312,12 @@ namespace ArcCreate.Storage
             IGameplayControl gameplay = null;
             OnSwitchToGameplayScene?.Invoke();
 
+            // Desktop has no touch default, so play with keyboard unless mouse was picked
+            if (!Application.isMobilePlatform && Settings.InputMode.Value != (int)InputMode.Mouse)
+            {
+                Settings.InputMode.Value = (int)InputMode.Keyboard;
+            }
+
             // Set the values first to avoid some scencontrol object only reading these values
             // once on awake.
             // Hacky but I'm too tired.

@@ -200,6 +200,10 @@ namespace ArcCreate.Gameplay.Judgement
                     inputHandler = new TouchInputHandler();
                     isAuto = false;
                     break;
+                case InputMode.Keyboard:
+                    inputHandler = new KeyboardInputHandler();
+                    isAuto = false;
+                    break;
                 default:
                     inputHandler = new IdleInputHandler();
                     isAuto = false;

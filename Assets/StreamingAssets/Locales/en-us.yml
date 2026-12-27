@@ -638,6 +638,7 @@ Compose:
           controller: Controller
           mouse: Mouse
           idle: Idle
+          keyboard: Keyboard
         FullScreen: Full Screen
         ToggleFullScreenHint: Press F11 to toggle full screen mode.
         Chart: Chart

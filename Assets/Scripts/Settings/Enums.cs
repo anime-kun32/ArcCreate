@@ -22,6 +22,7 @@ namespace ArcCreate
         Controller = 3,
         Mouse = 4,
         Idle = 5,
+        Keyboard = 6,
     }
 
     public enum ForceUIThemeMode

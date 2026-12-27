@@ -56,6 +56,7 @@ namespace ArcCreate.SceneTransition
         private readonly int scaleShaderId = Shader.PropertyToID("_Scale");
         private Color lastColor1;
         private Color lastColor2;
+        private (RenderMode, Camera, string, int)[] originalCanvasSettings;
 
         public enum Sound
         {
@@ -182,6 +183,19 @@ namespace ArcCreate.SceneTransition
             }
         }
 
+        // Undo SetTargetCamera once the camera it pointed at is about to be unloaded
+        public void ResetTargetCamera()
+        {
+            for (int i = 0; i < canvases.Length; i++)
+            {
+                var (mode, camera, layer, order) = originalCanvasSettings[i];
+                canvases[i].renderMode = mode;
+                canvases[i].worldCamera = camera;
+                canvases[i].sortingLayerName = layer;
+                canvases[i].sortingOrder = order;
+            }
+        }
+
         public void SetTargetCamera(Camera camera, string layer = null, int order = 0)
         {
             foreach (var canvas in canvases)
@@ -218,6 +232,9 @@ namespace ArcCreate.SceneTransition
         private void Awake()
         {
             Instance = this;
+            originalCanvasSettings = System.Array.ConvertAll(
+                canvases,
+                c => (c.renderMode, c.worldCamera, c.sortingLayerName, c.sortingOrder));
             triangleTileImage.material = Instantiate(triangleTileImage.material);
             themeGroup.OnValueChange.AddListener(OnThemeChange);
             Settings.ForceTheme.OnValueChanged.AddListener(OnForceThemeSettings);

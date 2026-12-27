@@ -648,6 +648,7 @@ Compose:
           controller: 手柄输入
           mouse: 鼠标输入
           idle: 无操作
+          keyboard: Keyboard
         FullScreen: 全屏
         ToggleFullScreenHint: 按下F11切换全屏模式
         Chart: 谱面

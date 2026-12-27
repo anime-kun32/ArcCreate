@@ -1,0 +1,583 @@
+diff --git a/.github/workflows/desktop.yml b/.github/workflows/desktop.yml
+new file mode 100644
+index 00000000..eb4d6068
+--- /dev/null
++++ b/.github/workflows/desktop.yml
+@@ -0,0 +1,40 @@
++name: Desktop build
++
++on:
++  workflow_dispatch:
++
++jobs:
++  build:
++    name: ${{ matrix.targetPlatform }}
++    runs-on: ubuntu-latest
++    strategy:
++      fail-fast: false
++      matrix:
++        targetPlatform:
++          - StandaloneLinux64
++          - StandaloneWindows64
++    steps:
++      - uses: jlumbroso/free-disk-space@v1.2.0
++      - uses: actions/checkout@v4
++        with:
++          lfs: true
++
++      - uses: actions/cache@v4
++        with:
++          path: Library
++          key: Library-${{ matrix.targetPlatform }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
++          restore-keys: Library-${{ matrix.targetPlatform }}-
++
++      - uses: game-ci/unity-builder@v4
++        env:
++          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
++          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
++          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
++        with:
++          targetPlatform: ${{ matrix.targetPlatform }}
++          buildName: ArcCreate
++
++      - uses: actions/upload-artifact@v4
++        with:
++          name: ArcCreate-${{ matrix.targetPlatform }}
++          path: build/${{ matrix.targetPlatform }}
+diff --git a/Assets/Scripts/Compose/ComposeManager.cs b/Assets/Scripts/Compose/ComposeManager.cs
+index 572a2d29..6eb19174 100644
+--- a/Assets/Scripts/Compose/ComposeManager.cs
++++ b/Assets/Scripts/Compose/ComposeManager.cs
+@@ -13,6 +13,10 @@ namespace ArcCreate.Compose
+         public override void OnUnloadScene()
+         {
+             Application.logMessageReceived -= OnLog;
++
++            TransitionScene.Instance.ResetTargetCamera();
++            TransitionScene.Instance.TriangleTileGameObject.SetActive(true);
++            TransitionScene.Instance.UpdateCameraStatus();
+         }
+ 
+         protected override void OnSceneLoad()
+diff --git a/Assets/Scripts/Compose/DesktopSceneSwitcher.cs b/Assets/Scripts/Compose/DesktopSceneSwitcher.cs
+new file mode 100644
+index 00000000..192eb1c3
+--- /dev/null
++++ b/Assets/Scripts/Compose/DesktopSceneSwitcher.cs
+@@ -0,0 +1,64 @@
++using ArcCreate.SceneTransition;
++using Cysharp.Threading.Tasks;
++using UnityEngine;
++using UnityEngine.SceneManagement;
++
++namespace ArcCreate.Compose
++{
++    // Desktop only button to hop between the song menu and the chart editor.
++    // Built in code so no scene or prefab has to change.
++    public class DesktopSceneSwitcher : MonoBehaviour
++    {
++        private bool confirmDiscard;
++
++        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
++        private static void Create()
++        {
++            if (!Application.isMobilePlatform)
++            {
++                DontDestroyOnLoad(new GameObject(nameof(DesktopSceneSwitcher), typeof(DesktopSceneSwitcher)));
++            }
++        }
++
++        private void OnGUI()
++        {
++            var manager = SceneTransitionManager.Instance;
++            if (manager == null || manager.IsTransitioning)
++            {
++                return;
++            }
++
++            bool inMenu = SceneManager.GetSceneByName(SceneNames.SelectScene).isLoaded;
++            bool inEditor = SceneManager.GetSceneByName(SceneNames.ComposeScene).isLoaded;
++            if (!inMenu && !inEditor)
++            {
++                return;
++            }
++
++            float scale = Mathf.Max(1, Screen.height / 720f);
++            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
++            var rect = new Rect((Screen.width / scale) - 170, (Screen.height / scale) - 40, 160, 30);
++
++            string label = inMenu ? "Chart editor" : confirmDiscard ? "Discard unsaved?" : "Song menu";
++            if (!GUI.Button(rect, label))
++            {
++                return;
++            }
++
++            if (inEditor && Values.ProjectModified && !confirmDiscard)
++            {
++                confirmDiscard = true;
++                return;
++            }
++
++            if (inEditor)
++            {
++                Values.ProjectModified = false;
++            }
++
++            confirmDiscard = false;
++            manager.SetTransition(null);
++            manager.SwitchScene(inMenu ? SceneNames.ComposeScene : SceneNames.SelectScene).Forget();
++        }
++    }
++}
+diff --git a/Assets/Scripts/Gameplay/Judgement/Input/KeyboardInputHandler.cs b/Assets/Scripts/Gameplay/Judgement/Input/KeyboardInputHandler.cs
+new file mode 100644
+index 00000000..22b1a05f
+--- /dev/null
++++ b/Assets/Scripts/Gameplay/Judgement/Input/KeyboardInputHandler.cs
+@@ -0,0 +1,201 @@
++using ArcCreate.Gameplay.Data;
++using ArcCreate.Utility;
++using UnityEngine;
++
++namespace ArcCreate.Gameplay.Judgement.Input
++{
++    // D F J K: lanes 1-4 (S, L: extra lanes). C M: sky notes. W E: blue arc. O P: red arc.
++    public class KeyboardInputHandler : IInputHandler
++    {
++        private const int DirectionLeniencyMs = 100;
++        private const int DirectionSampleMs = 25;
++        private const float FlatThreshold = 0.002f; // fraction of screen width
++
++        private static readonly KeyCode[] LaneKeys = { KeyCode.S, KeyCode.D, KeyCode.F, KeyCode.J, KeyCode.K, KeyCode.L };
++        private static readonly KeyCode[] SkyKeys = { KeyCode.C, KeyCode.M };
++        private static readonly KeyCode[] ArcLeft = { KeyCode.W, KeyCode.O };
++        private static readonly KeyCode[] ArcRight = { KeyCode.E, KeyCode.P };
++
++        // Per arc color: -1 left, 1 right, 0 nothing held. Newest key wins.
++        private readonly int[] direction = new int[2];
++
++        public void PollInput()
++        {
++            for (int lane = 0; lane < LaneKeys.Length; lane++)
++            {
++                if (UnityEngine.Input.GetKey(LaneKeys[lane]))
++                {
++                    Services.InputFeedback.LaneFeedback(lane);
++                }
++            }
++
++            for (int color = 0; color < direction.Length; color++)
++            {
++                bool left = UnityEngine.Input.GetKey(ArcLeft[color]);
++                bool right = UnityEngine.Input.GetKey(ArcRight[color]);
++
++                if (UnityEngine.Input.GetKeyDown(ArcLeft[color]))
++                {
++                    direction[color] = -1;
++                }
++
++                if (UnityEngine.Input.GetKeyDown(ArcRight[color]))
++                {
++                    direction[color] = 1;
++                }
++
++                if (!left && !right)
++                {
++                    direction[color] = 0;
++                }
++                else if ((direction[color] == -1 && !left) || (direction[color] != -1 && !right))
++                {
++                    direction[color] = left ? -1 : 1;
++                }
++            }
++        }
++
++        public void HandleTapRequests(
++            int currentTiming,
++            UnorderedList<LaneTapJudgementRequest> laneTapRequests,
++            UnorderedList<ArcTapJudgementRequest> arcTapRequests)
++        {
++            for (int lane = 0; lane < LaneKeys.Length; lane++)
++            {
++                if (!UnityEngine.Input.GetKeyDown(LaneKeys[lane]))
++                {
++                    continue;
++                }
++
++                int best = -1;
++                for (int i = laneTapRequests.Count - 1; i >= 0; i--)
++                {
++                    if (Mathf.Abs(laneTapRequests[i].Lane - lane) < 0.5f
++                     && (best < 0 || laneTapRequests[i].AutoAtTiming < laneTapRequests[best].AutoAtTiming))
++                    {
++                        best = i;
++                    }
++                }
++
++                if (best >= 0)
++                {
++                    var req = laneTapRequests[best];
++                    req.Receiver.ProcessLaneTapJudgement(currentTiming - req.AutoAtTiming, req.Properties);
++                    laneTapRequests.RemoveAt(best);
++                }
++            }
++
++            // Either sky key hits the earliest sky note. Doubles need both.
++            foreach (KeyCode key in SkyKeys)
++            {
++                if (!UnityEngine.Input.GetKeyDown(key))
++                {
++                    continue;
++                }
++
++                int best = -1;
++                for (int i = arcTapRequests.Count - 1; i >= 0; i--)
++                {
++                    if (best < 0 || arcTapRequests[i].AutoAtTiming < arcTapRequests[best].AutoAtTiming)
++                    {
++                        best = i;
++                    }
++                }
++
++                if (best >= 0)
++                {
++                    var req = arcTapRequests[best];
++                    req.Receiver.ProcessArcTapJudgement(currentTiming - req.AutoAtTiming, req.Properties);
++                    arcTapRequests.RemoveAt(best);
++                }
++            }
++        }
++
++        public void HandleLaneHoldRequests(int currentTiming, UnorderedList<LaneHoldJudgementRequest> requests)
++        {
++            for (int i = requests.Count - 1; i >= 0; i--)
++            {
++                var req = requests[i];
++                if (currentTiming < req.StartAtTiming || req.Receiver.IsLocked)
++                {
++                    continue;
++                }
++
++                int lane = Mathf.RoundToInt(req.Lane);
++                if (lane >= 0 && lane < LaneKeys.Length && UnityEngine.Input.GetKey(LaneKeys[lane]))
++                {
++                    req.Receiver.ProcessLaneHoldJudgement(currentTiming >= req.ExpireAtTiming, req.IsJudgement, req.Properties);
++                    requests.RemoveAt(i);
++                }
++            }
++        }
++
++        public void HandleArcRequests(int currentTiming, UnorderedList<ArcJudgementRequest> requests)
++        {
++            for (int i = requests.Count - 1; i >= 0; i--)
++            {
++                var req = requests[i];
++                if (currentTiming < req.StartAtTiming || !IsFollowing(req.Arc, currentTiming))
++                {
++                    continue;
++                }
++
++                req.Receiver.ProcessArcJudgement(currentTiming >= req.ExpireAtTiming, req.IsJudgement, req.Properties);
++                requests.RemoveAt(i);
++            }
++        }
++
++        public void ResetJudge()
++        {
++            direction[0] = 0;
++            direction[1] = 0;
++            ArcColorLogic.ResetAll();
++        }
++
++        private bool IsFollowing(Arc arc, int timing)
++        {
++            // Extra arc colors accept either hand
++            if (arc.Color < 0 || arc.Color >= direction.Length)
++            {
++                return direction[0] != 0 || direction[1] != 0;
++            }
++
++            int held = direction[arc.Color];
++            if (held == 0)
++            {
++                return false;
++            }
++
++            for (int offset = -DirectionLeniencyMs; offset <= DirectionLeniencyMs; offset += DirectionLeniencyMs)
++            {
++                int wanted = DirectionAt(arc, timing + offset);
++                if (wanted == 0 || wanted == held)
++                {
++                    return true;
++                }
++            }
++
++            return false;
++        }
++
++        private int DirectionAt(Arc arc, int timing)
++        {
++            int from = Mathf.Clamp(timing - DirectionSampleMs, arc.Timing, arc.EndTiming);
++            int to = Mathf.Clamp(timing + DirectionSampleMs, arc.Timing, arc.EndTiming);
++            float delta = ScreenX(arc, to) - ScreenX(arc, from);
++
++            if (Mathf.Abs(delta) <= Screen.width * FlatThreshold)
++            {
++                return 0;
++            }
++
++            return delta > 0 ? 1 : -1;
++        }
++
++        private float ScreenX(Arc arc, int timing)
++        {
++            var world = new Vector3(arc.WorldSegmentedXAt(timing), arc.WorldSegmentedYAt(timing), 0);
++            return Services.Camera.GameplayCamera.WorldToScreenPoint(world).x;
++        }
++    }
++}
+diff --git a/Assets/Scripts/Gameplay/Judgement/JudgementService.cs b/Assets/Scripts/Gameplay/Judgement/JudgementService.cs
+index 70e78445..5adde903 100644
+--- a/Assets/Scripts/Gameplay/Judgement/JudgementService.cs
++++ b/Assets/Scripts/Gameplay/Judgement/JudgementService.cs
+@@ -200,6 +200,10 @@ namespace ArcCreate.Gameplay.Judgement
+                     inputHandler = new TouchInputHandler();
+                     isAuto = false;
+                     break;
++                case InputMode.Keyboard:
++                    inputHandler = new KeyboardInputHandler();
++                    isAuto = false;
++                    break;
+                 default:
+                     inputHandler = new IdleInputHandler();
+                     isAuto = false;
+diff --git a/Assets/Scripts/SceneTransition/SceneNames.cs b/Assets/Scripts/SceneTransition/SceneNames.cs
+index f87c2ba8..b7f7e1f5 100644
+--- a/Assets/Scripts/SceneTransition/SceneNames.cs
++++ b/Assets/Scripts/SceneTransition/SceneNames.cs
+@@ -11,18 +11,25 @@
+         public const string ResultScene = "Result";
+         public const string StorageScene = "Storage";
+ 
+-#if UNITY_EDITOR
+-        public const string DefaultScene = GreetingScene;
+-#elif UNITY_STANDALONE
+-        public const string DefaultScene = ComposeScene;
+-#else
+-        public const string DefaultScene = GreetingScene;
++// Every platform boots into the song menu. Desktop still opens the editor
++        // directly when launched with a project file.
++        public static string DefaultScene
++        {
++            get
++            {
++#if UNITY_STANDALONE && !UNITY_EDITOR
++                foreach (string arg in System.Environment.GetCommandLineArgs())
++                {
++                    if (arg.EndsWith(".arcproj"))
++                    {
++                        return ComposeScene;
++                    }
++                }
+ #endif
++                return GreetingScene;
++            }
++        }
+ 
+-#if UNITY_EDITOR || !UNITY_STANDALONE
+         public static readonly string[] RequiredScenes = new string[] { StorageScene };
+-#else
+-        public static readonly string[] RequiredScenes = new string[0];
+-#endif
+     }
+ }
+\ No newline at end of file
+diff --git a/Assets/Scripts/SceneTransition/Transitions/TransitionScene.cs b/Assets/Scripts/SceneTransition/Transitions/TransitionScene.cs
+index 4290438a..5005463f 100644
+--- a/Assets/Scripts/SceneTransition/Transitions/TransitionScene.cs
++++ b/Assets/Scripts/SceneTransition/Transitions/TransitionScene.cs
+@@ -56,6 +56,7 @@ namespace ArcCreate.SceneTransition
+         private readonly int scaleShaderId = Shader.PropertyToID("_Scale");
+         private Color lastColor1;
+         private Color lastColor2;
++        private (RenderMode, Camera, string, int)[] originalCanvasSettings;
+ 
+         public enum Sound
+         {
+@@ -182,6 +183,19 @@ namespace ArcCreate.SceneTransition
+             }
+         }
+ 
++        // Undo SetTargetCamera once the camera it pointed at is about to be unloaded
++        public void ResetTargetCamera()
++        {
++            for (int i = 0; i < canvases.Length; i++)
++            {
++                var (mode, camera, layer, order) = originalCanvasSettings[i];
++                canvases[i].renderMode = mode;
++                canvases[i].worldCamera = camera;
++                canvases[i].sortingLayerName = layer;
++                canvases[i].sortingOrder = order;
++            }
++        }
++
+         public void SetTargetCamera(Camera camera, string layer = null, int order = 0)
+         {
+             foreach (var canvas in canvases)
+@@ -218,6 +232,9 @@ namespace ArcCreate.SceneTransition
+         private void Awake()
+         {
+             Instance = this;
++            originalCanvasSettings = System.Array.ConvertAll(
++                canvases,
++                c => (c.renderMode, c.worldCamera, c.sortingLayerName, c.sortingOrder));
+             triangleTileImage.material = Instantiate(triangleTileImage.material);
+             themeGroup.OnValueChange.AddListener(OnThemeChange);
+             Settings.ForceTheme.OnValueChanged.AddListener(OnForceThemeSettings);
+diff --git a/Assets/Scripts/Settings/Enums.cs b/Assets/Scripts/Settings/Enums.cs
+index 6808a06a..b6713aa8 100644
+--- a/Assets/Scripts/Settings/Enums.cs
++++ b/Assets/Scripts/Settings/Enums.cs
+@@ -22,6 +22,7 @@ namespace ArcCreate
+         Controller = 3,
+         Mouse = 4,
+         Idle = 5,
++        Keyboard = 6,
+     }
+ 
+     public enum ForceUIThemeMode
+diff --git a/Assets/Scripts/Storage/FileImportManager.cs b/Assets/Scripts/Storage/FileImportManager.cs
+index e16d0cc9..1461d447 100755
+--- a/Assets/Scripts/Storage/FileImportManager.cs
++++ b/Assets/Scripts/Storage/FileImportManager.cs
+@@ -3,6 +3,7 @@ using System.Collections.Generic;
+ using System.IO;
+ using System.Text;
+ using ArcCreate.Storage.Data;
++using ArcCreate.Utility;
+ using ArcCreate.Utility.Animation;
+ using Cysharp.Threading.Tasks;
+ #if UNITY_IOS || UNITY_ANDROID
+@@ -54,7 +55,7 @@ namespace ArcCreate.Storage
+         private bool replacePressed;
+         private bool keepPressed;
+ 
+-        private bool ShouldStorePackages => Application.isEditor || Application.platform == RuntimePlatform.IPhonePlayer || Application.platform == RuntimePlatform.Android;
++        private bool ShouldStorePackages => true;
+ 
+         private void LoadDatabase()
+         {
+@@ -192,6 +193,12 @@ namespace ArcCreate.Storage
+             string[] args = new string[] { ".arcpkg", "public.data", "public.archive" };
+ #elif UNITY_ANDROID
+             string[] args = new string[] { ".arcpkg", "image/*", "application/*" };
++#else
++            string picked = Shell.OpenFileDialog("ArcCreate package", new[] { "arcpkg" }, "Import package");
++            if (picked != null)
++            {
++                ImportArchive(picked).Forget();
++            }
+ #endif
+ 
+ #if UNITY_IOS || UNITY_ANDROID
+diff --git a/Assets/Scripts/Storage/StorageData.cs b/Assets/Scripts/Storage/StorageData.cs
+index bd3a2b6e..91584ac6 100644
+--- a/Assets/Scripts/Storage/StorageData.cs
++++ b/Assets/Scripts/Storage/StorageData.cs
+@@ -312,6 +312,12 @@ namespace ArcCreate.Storage
+             IGameplayControl gameplay = null;
+             OnSwitchToGameplayScene?.Invoke();
+ 
++            // Desktop has no touch default, so play with keyboard unless mouse was picked
++            if (!Application.isMobilePlatform && Settings.InputMode.Value != (int)InputMode.Mouse)
++            {
++                Settings.InputMode.Value = (int)InputMode.Keyboard;
++            }
++
+             // Set the values first to avoid some scencontrol object only reading these values
+             // once on awake.
+             // Hacky but I'm too tired.
+diff --git a/Assets/StreamingAssets/Locales/en-us.yml b/Assets/StreamingAssets/Locales/en-us.yml
+index 56463e95..2d049877 100644
+--- a/Assets/StreamingAssets/Locales/en-us.yml
++++ b/Assets/StreamingAssets/Locales/en-us.yml
+@@ -638,6 +638,7 @@ Compose:
+           controller: Controller
+           mouse: Mouse
+           idle: Idle
++          keyboard: Keyboard
+         FullScreen: Full Screen
+         ToggleFullScreenHint: Press F11 to toggle full screen mode.
+         Chart: Chart
+diff --git a/Assets/StreamingAssets/Locales/es-es.yml b/Assets/StreamingAssets/Locales/es-es.yml
+index 3df7dd5c..7fb247fa 100644
+--- a/Assets/StreamingAssets/Locales/es-es.yml
++++ b/Assets/StreamingAssets/Locales/es-es.yml
+@@ -636,6 +636,7 @@ Compose:
+           controller: Mando
+           mouse: Ratón
+           idle: Inactivo
++          keyboard: Keyboard
+         FullScreen: Pantalla Completa
+         ToggleFullScreenHint: Pulsa F11 para activar el modo de pantalla completa.
+         Chart: Mapa
+diff --git a/Assets/StreamingAssets/Locales/pl.yml b/Assets/StreamingAssets/Locales/pl.yml
+index b5028759..6351caa1 100644
+--- a/Assets/StreamingAssets/Locales/pl.yml
++++ b/Assets/StreamingAssets/Locales/pl.yml
+@@ -636,6 +636,7 @@ Compose:
+           controller: Kontroler
+           mouse: Myszka
+           idle: Idle
++          keyboard: Keyboard
+         FullScreen: Pełny Ekran
+         ToggleFullScreenHint: Naciśnij klawisz F11, aby przełączyć pełny ekran.
+         Chart: Chart
+diff --git a/Assets/StreamingAssets/Locales/pt-br.yml b/Assets/StreamingAssets/Locales/pt-br.yml
+index 5196509c..719a2698 100644
+--- a/Assets/StreamingAssets/Locales/pt-br.yml
++++ b/Assets/StreamingAssets/Locales/pt-br.yml
+@@ -636,6 +636,7 @@ Compose:
+           controller: Controle
+           mouse: Mouse
+           idle: Ocioso
++          keyboard: Keyboard
+         FullScreen: Tela Cheia
+         ToggleFullScreenHint: Aperte F11 para entrar na tela cheia.
+         Chart: Chart
+diff --git a/Assets/StreamingAssets/Locales/th-th.yml b/Assets/StreamingAssets/Locales/th-th.yml
+index 1bfc6203..6aeb22b3 100644
+--- a/Assets/StreamingAssets/Locales/th-th.yml
++++ b/Assets/StreamingAssets/Locales/th-th.yml
+@@ -638,6 +638,7 @@ Compose:
+           controller: จอยเกม
+           mouse: เมาส์
+           idle: ว่าง
++          keyboard: Keyboard
+         FullScreen: แสดงเต็มจอ
+         ToggleFullScreenHint: กดปุ่ม F11 เพื่อเปิดโหมดเต็มหน้าจอ
+         Chart: โน้ตเพลง
+diff --git a/Assets/StreamingAssets/Locales/zh-cn.yml b/Assets/StreamingAssets/Locales/zh-cn.yml
+index eae33877..eec6ccbf 100644
+--- a/Assets/StreamingAssets/Locales/zh-cn.yml
++++ b/Assets/StreamingAssets/Locales/zh-cn.yml
+@@ -648,6 +648,7 @@ Compose:
+           controller: 手柄输入
+           mouse: 鼠标输入
+           idle: 无操作
++          keyboard: Keyboard
+         FullScreen: 全屏
+         ToggleFullScreenHint: 按下F11切换全屏模式
+         Chart: 谱面
+diff --git a/Assets/StreamingAssets/Locales/zh-tw.yml b/Assets/StreamingAssets/Locales/zh-tw.yml
+index c65e3db7..8b5fc287 100644
+--- a/Assets/StreamingAssets/Locales/zh-tw.yml
++++ b/Assets/StreamingAssets/Locales/zh-tw.yml
+@@ -639,6 +639,7 @@ Compose:
+           controller: Controller
+           mouse: Mouse
+           idle: Idle
++          keyboard: Keyboard
+         FullScreen: 全螢幕
+         ToggleFullScreenHint: 按F11以切換全螢幕模式
+         Chart: 譜面

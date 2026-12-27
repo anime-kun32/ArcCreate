@@ -11,18 +11,25 @@
         public const string ResultScene = "Result";
         public const string StorageScene = "Storage";
 
-#if UNITY_EDITOR
-        public const string DefaultScene = GreetingScene;
-#elif UNITY_STANDALONE
-        public const string DefaultScene = ComposeScene;
-#else
-        public const string DefaultScene = GreetingScene;
+// Every platform boots into the song menu. Desktop still opens the editor
+        // directly when launched with a project file.
+        public static string DefaultScene
+        {
+            get
+            {
+#if UNITY_STANDALONE && !UNITY_EDITOR
+                foreach (string arg in System.Environment.GetCommandLineArgs())
+                {
+                    if (arg.EndsWith(".arcproj"))
+                    {
+                        return ComposeScene;
+                    }
+                }
 #endif
+                return GreetingScene;
+            }
+        }
 
-#if UNITY_EDITOR || !UNITY_STANDALONE
         public static readonly string[] RequiredScenes = new string[] { StorageScene };
-#else
-        public static readonly string[] RequiredScenes = new string[0];
-#endif
     }
 }
