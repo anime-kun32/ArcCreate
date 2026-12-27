@@ -4,11 +4,12 @@ using UnityEngine;
 
 namespace ArcCreate.Gameplay.Judgement.Input
 {
-    // D F J K: lanes 1-4 (S, L: extra lanes). C M: sky notes. W E: blue arc. O P: red arc.
+    // D F J K: lanes 1-4 (S, L: extra lanes), plus sky notes on their side. C M: any sky note. W E: blue arc. O P: red arc.
     public class KeyboardInputHandler : IInputHandler
     {
         private const int DirectionLeniencyMs = 100;
         private const int DirectionSampleMs = 25;
+        private const float CentreThreshold = 0.02f; // fraction of screen width
         private const float FlatThreshold = 0.002f; // fraction of screen width
 
         private static readonly KeyCode[] LaneKeys = { KeyCode.S, KeyCode.D, KeyCode.F, KeyCode.J, KeyCode.K, KeyCode.L };
@@ -60,55 +61,84 @@ namespace ArcCreate.Gameplay.Judgement.Input
             UnorderedList<LaneTapJudgementRequest> laneTapRequests,
             UnorderedList<ArcTapJudgementRequest> arcTapRequests)
         {
+            // Like on Switch, lane keys also hit sky notes on their side of the screen
             for (int lane = 0; lane < LaneKeys.Length; lane++)
             {
-                if (!UnityEngine.Input.GetKeyDown(LaneKeys[lane]))
+                if (UnityEngine.Input.GetKeyDown(LaneKeys[lane]))
                 {
-                    continue;
-                }
-
-                int best = -1;
-                for (int i = laneTapRequests.Count - 1; i >= 0; i--)
-                {
-                    if (Mathf.Abs(laneTapRequests[i].Lane - lane) < 0.5f
-                     && (best < 0 || laneTapRequests[i].AutoAtTiming < laneTapRequests[best].AutoAtTiming))
-                    {
-                        best = i;
-                    }
-                }
-
-                if (best >= 0)
-                {
-                    var req = laneTapRequests[best];
-                    req.Receiver.ProcessLaneTapJudgement(currentTiming - req.AutoAtTiming, req.Properties);
-                    laneTapRequests.RemoveAt(best);
+                    int side = lane < LaneKeys.Length / 2 ? -1 : 1;
+                    HitEarliest(currentTiming, lane, side, laneTapRequests, arcTapRequests);
                 }
             }
 
-            // Either sky key hits the earliest sky note. Doubles need both.
+            // Extra sky keys hit either side
             foreach (KeyCode key in SkyKeys)
             {
-                if (!UnityEngine.Input.GetKeyDown(key))
+                if (UnityEngine.Input.GetKeyDown(key))
                 {
-                    continue;
-                }
-
-                int best = -1;
-                for (int i = arcTapRequests.Count - 1; i >= 0; i--)
-                {
-                    if (best < 0 || arcTapRequests[i].AutoAtTiming < arcTapRequests[best].AutoAtTiming)
-                    {
-                        best = i;
-                    }
-                }
-
-                if (best >= 0)
-                {
-                    var req = arcTapRequests[best];
-                    req.Receiver.ProcessArcTapJudgement(currentTiming - req.AutoAtTiming, req.Properties);
-                    arcTapRequests.RemoveAt(best);
+                    HitEarliest(currentTiming, -1, 0, laneTapRequests, arcTapRequests);
                 }
             }
+        }
+
+        // One key press hits one note: the earliest floor note in its lane or sky note on its side
+        private void HitEarliest(
+            int currentTiming,
+            int lane,
+            int side,
+            UnorderedList<LaneTapJudgementRequest> laneTapRequests,
+            UnorderedList<ArcTapJudgementRequest> arcTapRequests)
+        {
+            int floor = -1;
+            for (int i = laneTapRequests.Count - 1; i >= 0; i--)
+            {
+                if (lane >= 0
+                 && Mathf.Abs(laneTapRequests[i].Lane - lane) < 0.5f
+                 && (floor < 0 || laneTapRequests[i].AutoAtTiming < laneTapRequests[floor].AutoAtTiming))
+                {
+                    floor = i;
+                }
+            }
+
+            int sky = -1;
+            for (int i = arcTapRequests.Count - 1; i >= 0; i--)
+            {
+                if (IsOnSide(arcTapRequests[i], side)
+                 && (sky < 0 || arcTapRequests[i].AutoAtTiming < arcTapRequests[sky].AutoAtTiming))
+                {
+                    sky = i;
+                }
+            }
+
+            if (sky >= 0 && (floor < 0 || arcTapRequests[sky].AutoAtTiming <= laneTapRequests[floor].AutoAtTiming))
+            {
+                var req = arcTapRequests[sky];
+                req.Receiver.ProcessArcTapJudgement(currentTiming - req.AutoAtTiming, req.Properties);
+                arcTapRequests.RemoveAt(sky);
+            }
+            else if (floor >= 0)
+            {
+                var req = laneTapRequests[floor];
+                req.Receiver.ProcessLaneTapJudgement(currentTiming - req.AutoAtTiming, req.Properties);
+                laneTapRequests.RemoveAt(floor);
+            }
+        }
+
+        // side: -1 left, 1 right, 0 any. Notes in the middle count as both.
+        private bool IsOnSide(ArcTapJudgementRequest req, int side)
+        {
+            if (side == 0)
+            {
+                return true;
+            }
+
+            var camera = Services.Camera.GameplayCamera;
+            Vector3 offset = req.Properties.CurrentJudgementOffset;
+            float note = camera.WorldToScreenPoint(new Vector3(req.X, req.Y, 0) + offset).x;
+            float middle = camera.WorldToScreenPoint(new Vector3(0, req.Y, 0) + offset).x;
+            float delta = note - middle;
+
+            return Mathf.Abs(delta) <= Screen.width * CentreThreshold || (delta > 0 ? 1 : -1) == side;
         }
 
         public void HandleLaneHoldRequests(int currentTiming, UnorderedList<LaneHoldJudgementRequest> requests)
