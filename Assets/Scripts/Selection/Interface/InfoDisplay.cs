@@ -107,11 +107,12 @@ namespace ArcCreate.Selection.Interface
         private void OnChartChange((LevelStorage level, ChartSettings chart) obj)
         {
             var (level, chart) = obj;
-            PlayHistory history = PlayHistory.GetHistoryForChart(level.Identifier, chart.ChartPath);
             if (level == null || chart == null)
             {
                 return;
             }
+
+            PlayHistory history = PlayHistory.GetHistoryForChart(level.Identifier, chart.ChartPath);
 
             title.text = string.IsNullOrEmpty(chart.Title) ? I18n.S("Gameplay.Selection.Info.Undefined.Title") : chart.Title;
             composer.text = string.IsNullOrEmpty(chart.Composer) ? I18n.S("Gameplay.Selection.Info.Undefined.Composer") : chart.Composer;

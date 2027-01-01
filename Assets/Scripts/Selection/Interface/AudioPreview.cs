@@ -137,6 +137,11 @@ namespace ArcCreate.Selection.Interface
             cts.Dispose();
             cts = new CancellationTokenSource();
 
+            if (level == null || chart == null)
+            {
+                return;
+            }
+
             if (!InterfaceUtility.AreTheSame(level, currentlyPlaying.level) || chart.AudioPath != currentlyPlaying.audioPath)
             {
                 PlayPreviewAudio(level, chart, cts.Token).Forget();

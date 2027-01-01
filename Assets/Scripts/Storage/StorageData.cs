@@ -368,6 +368,12 @@ namespace ArcCreate.Storage
 
         public (LevelStorage level, ChartSettings chart) GetLastSelectedChart(string packId)
         {
+            // Nothing to select until the player imports something
+            if (LevelCollection.Count() == 0)
+            {
+                return (null, null);
+            }
+
             string levelId = PlayerPrefs.GetString($"Selection.LastLevel.{packId ?? "all"}", null);
             string chartPath = PlayerPrefs.GetString($"Selection.LastChartPath", null);
             string difficultyName = PlayerPrefs.GetString($"Selection.LastDifficultyName", null);

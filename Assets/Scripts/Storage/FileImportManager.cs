@@ -89,9 +89,14 @@ namespace ArcCreate.Storage
                     Debug.Log("Detected Android platform. Using UnityWebRequest to fetch default package");
                     LoadDefaultPackageAndroid(FileStatics.DefaultPackagePath).Forget();
                 }
-                else
+                else if (File.Exists(FileStatics.DefaultPackagePath))
                 {
                     ImportArchive(FileStatics.DefaultPackagePath, true).Forget();
+                }
+                else
+                {
+                    // default.arcpkg is not in the repo, so forks start with an empty library
+                    storageData.NotifyStorageChange();
                 }
 
                 PlayerPrefs.SetInt("CurrentInternalPackageVersion", InternalPackageVersion);
