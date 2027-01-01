@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 
 namespace ArcCreate.Compose
 {
-    // Desktop only button to hop between the song menu and the chart editor.
+    // Desktop only button to get from the chart editor back to the song menu.
     // Built in code so no scene or prefab has to change.
     public class DesktopSceneSwitcher : MonoBehaviour
     {
@@ -28,9 +28,7 @@ namespace ArcCreate.Compose
                 return;
             }
 
-            bool inMenu = SceneManager.GetSceneByName(SceneNames.SelectScene).isLoaded;
-            bool inEditor = SceneManager.GetSceneByName(SceneNames.ComposeScene).isLoaded;
-            if (!inMenu && !inEditor)
+            if (!SceneManager.GetSceneByName(SceneNames.ComposeScene).isLoaded)
             {
                 return;
             }
@@ -39,26 +37,23 @@ namespace ArcCreate.Compose
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
             var rect = new Rect((Screen.width / scale) - 170, (Screen.height / scale) - 40, 160, 30);
 
-            string label = inMenu ? "Chart editor" : confirmDiscard ? "Discard unsaved?" : "Song menu";
+            string label = confirmDiscard ? "Discard unsaved?" : "Song menu";
             if (!GUI.Button(rect, label))
             {
                 return;
             }
 
-            if (inEditor && Values.ProjectModified && !confirmDiscard)
+            if (Values.ProjectModified && !confirmDiscard)
             {
                 confirmDiscard = true;
                 return;
             }
 
-            if (inEditor)
-            {
-                Values.ProjectModified = false;
-            }
+            Values.ProjectModified = false;
 
             confirmDiscard = false;
             manager.SetTransition(null);
-            manager.SwitchScene(inMenu ? SceneNames.ComposeScene : SceneNames.SelectScene).Forget();
+            manager.SwitchScene(SceneNames.SelectScene).Forget();
         }
     }
 }

@@ -8,6 +8,7 @@ using ArcCreate.Utility.Animation;
 using ArcCreate.Utility.InfiniteScroll;
 using Cysharp.Threading.Tasks;
 using DG.Tweening;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -59,6 +60,11 @@ namespace ArcCreate.Selection.Interface
             loadChartsPack.onClick.AddListener(OpenChartPicker);
             storageData.OnSwitchToGameplaySceneException += OnGameplayException;
 
+            if (!Application.isMobilePlatform)
+            {
+                AddEditorTile();
+            }
+
             if (storageData.IsLoaded)
             {
                 RebuildList();
@@ -105,6 +111,73 @@ namespace ArcCreate.Selection.Interface
         }
 
         private void OnSortChange(string arg0) => RebuildList();
+
+        // Desktop only. Clones a menu tile so the editor entry matches the others,
+        // then splits the left column into one row per tile.
+        private void AddEditorTile()
+        {
+            Button editorTile = Instantiate(loadChartsPack, loadChartsPack.transform.parent);
+            editorTile.name = "ChartEditor";
+            editorTile.onClick = new Button.ButtonClickedEvent();
+            editorTile.onClick.AddListener(OpenEditor);
+
+            // Stop the translation component putting the old label back
+            foreach (var component in editorTile.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (component.GetType().Name.StartsWith("I18n"))
+                {
+                    DestroyImmediate(component);
+                }
+            }
+
+            foreach (var label in editorTile.GetComponentsInChildren<TMP_Text>(true))
+            {
+                label.text = "Chart Editor";
+            }
+
+            // Top to bottom
+            var column = new List<RectTransform>();
+            foreach (Transform child in loadChartsPack.transform.parent)
+            {
+                var rect = child as RectTransform;
+                if (child != editorTile.transform
+                 && child.gameObject.activeSelf
+                 && child.GetComponent<Button>() != null
+                 && Mathf.Approximately(rect.anchorMin.x, ((RectTransform)loadChartsPack.transform).anchorMin.x))
+                {
+                    column.Add(rect);
+                }
+            }
+
+            column.Sort((a, b) => b.anchorMin.y.CompareTo(a.anchorMin.y));
+            RectTransform top = column[0];
+            RectTransform bottom = column[column.Count - 1];
+            var topEdge = new Vector2(top.anchorMax.y, top.offsetMax.y);
+            var bottomEdge = new Vector2(bottom.anchorMin.y, bottom.offsetMin.y);
+            column.Add((RectTransform)editorTile.transform);
+
+            const float gap = 5;
+            for (int i = 0; i < column.Count; i++)
+            {
+                Vector2 upper = Vector2.Lerp(topEdge, bottomEdge, (float)i / column.Count);
+                Vector2 lower = Vector2.Lerp(topEdge, bottomEdge, (float)(i + 1) / column.Count);
+                RectTransform rect = column[i];
+                rect.anchorMin = new Vector2(rect.anchorMin.x, lower.x);
+                rect.anchorMax = new Vector2(rect.anchorMax.x, upper.x);
+                rect.offsetMin = new Vector2(rect.offsetMin.x, lower.y + (gap / 2));
+                rect.offsetMax = new Vector2(rect.offsetMax.x, upper.y - (gap / 2));
+            }
+        }
+
+        private void OpenEditor()
+        {
+            var manager = SceneTransitionManager.Instance;
+            if (!manager.IsTransitioning)
+            {
+                manager.SetTransition(null);
+                manager.SwitchScene(SceneNames.ComposeScene).Forget();
+            }
+        }
 
         private void SelectAllSongsPack()
         {
