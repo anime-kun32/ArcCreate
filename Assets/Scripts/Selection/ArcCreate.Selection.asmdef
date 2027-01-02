@@ -16,12 +16,7 @@
         "GUID:487fec7a34e3d5e99b05a90f30225ba2"
     ],
     "includePlatforms": [],
-    "excludePlatforms": [
-        "LinuxStandalone64",
-        "macOSStandalone",
-        "WindowsStandalone32",
-        "WindowsStandalone64"
-    ],
+    "excludePlatforms": [],
     "allowUnsafeCode": false,
     "overrideReferences": true,
     "precompiledReferences": [
