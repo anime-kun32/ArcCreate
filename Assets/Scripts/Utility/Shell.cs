@@ -28,8 +28,57 @@ namespace ArcCreate.Utility
             return SaveFileDialog(filter, title, initPath, defaultName);
         }
 
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        // False when neither zenity nor kdialog is installed. A cancelled dialog gives a null path.
+        private static bool TryOpenSystemDialog(ExtensionFilter filter, string title, out string path)
+        {
+            path = null;
+            string patterns = "*." + string.Join(" *.", filter.Extensions);
+            title = string.IsNullOrEmpty(title) ? "Open file" : title.Replace("\"", "");
+            string[][] commands =
+            {
+                new[] { "zenity", $"--file-selection --title=\"{title}\" --file-filter=\"{filter.Name} | {patterns}\"" },
+                new[] { "kdialog", $"--title \"{title}\" --getopenfilename . \"{filter.Name} ({patterns})\"" },
+            };
+
+            foreach (string[] command in commands)
+            {
+                try
+                {
+                    var info = new System.Diagnostics.ProcessStartInfo(command[0], command[1])
+                    {
+                        UseShellExecute = false,
+                        RedirectStandardOutput = true,
+                    };
+
+                    using (var process = System.Diagnostics.Process.Start(info))
+                    {
+                        string output = process.StandardOutput.ReadToEnd().Trim();
+                        process.WaitForExit();
+                        path = process.ExitCode == 0 && output != "" ? output : null;
+                        return true;
+                    }
+                }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                    // Not installed, try the next one
+                }
+            }
+
+            return false;
+        }
+#endif
+
         public static string OpenFileDialog(ExtensionFilter filter, string title = "", string initPath = "")
         {
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+            // The bundled Linux dialog can fail to load without any error, so try the system's first
+            if (TryOpenSystemDialog(filter, title, out string picked))
+            {
+                return picked;
+            }
+#endif
+
             ExtensionFilter[] filters = new ExtensionFilter[] { filter };
             try
             {
